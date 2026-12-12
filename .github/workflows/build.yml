@@ -394,6 +394,16 @@ jobs:
           fi
           git apply --check "$IF_PATCH" || { echo "::error::Maintained integration port does not apply (branch not stripped?)"; exit 1; }
           git apply "$IF_PATCH"
+          # SUSFS moved the readdir SUS_PATH hooks into its own fs/readdir.c hunks
+          # and dropped susfs_get_data_path(); take that file from the floated tip
+          # so the hooks always match the core we just staged.
+          RD="$RUNNER_TEMP/susfs-readdir"
+          rm -rf "$RD"; mkdir -p "$RD/fs"; cp fs/readdir.c "$RD/fs/readdir.c"
+          git -C "$RD" init -q .
+          git -C "$RD" apply --unsafe-paths --include="fs/readdir.c" "$PATCH_ABS" || { echo "::error::Fresh SUSFS readdir hooks failed to apply on ${{ matrix.branch }} (tip ${SUSFS_TIP})"; exit 1; }
+          cp "$RD/fs/readdir.c" fs/readdir.c
+          grep -q 'susfs_is_inode_sus_path' fs/readdir.c || { echo "::error::SUSFS readdir hooks missing sus_path filtering"; exit 1; }
+          ! grep -q 'susfs_get_data_path' fs/readdir.c || { echo "::error::SUSFS readdir hooks still call the removed susfs_get_data_path helper"; exit 1; }
           if [[ "${{ matrix.branch }}" == ksu-* ]]; then
             grep -q '^CONFIG_KSU_SUSFS=y' arch/arm64/configs/vendor/a52sxq_kor_single_defconfig || { echo "::error::ksu-* branch must bake CONFIG_KSU_SUSFS=y in the vendor defconfig"; exit 1; }
             # midori/backslashxx default to no hook for built-in kernels; without one,
